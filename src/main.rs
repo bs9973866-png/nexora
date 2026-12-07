@@ -27,7 +27,7 @@ fn configure_style(ctx: &egui::Context) {
     style.visuals.widgets.active.bg_fill = egui::Color32::from_rgb(58, 58, 65);
     style.visuals.selection.bg_fill = egui::Color32::from_rgb(105, 105, 115);
     style.spacing.item_spacing = egui::vec2(12.0, 12.0);
-    style.visuals.window_corner_radius = egui::Rounding::same(18.0);
+    
     ctx.set_style(style);
 }
 
@@ -124,7 +124,7 @@ impl NexoraApp {
         ui.add_space(28.0);
         egui::Frame::group(ui.style()).fill(egui::Color32::from_rgb(17,17,20))
             .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(43,43,48)))
-            .corner_radius(egui::Rounding::same(20.0)).inner_margin(egui::Margin::same(24.0)).show(ui, |ui| {
+            .rounding(egui::Rounding::same(20.0)).inner_margin(egui::Margin::same(24.0)).show(ui, |ui| {
                 ui.set_min_height(230.0);
                 ui.vertical_centered(|ui| {
                     ui.add_space(22.0);
