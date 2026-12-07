@@ -132,8 +132,7 @@ impl NexoraApp {
                     ui.label(egui::RichText::new("МИР MINECRAFT ЖДЁТ").size(12.0).strong());
                     ui.label(egui::RichText::new("Выбери профиль и версию игры").color(egui::Color32::GRAY));
                     ui.add_space(16.0);
-                    let ready = self.profiles.selected().is_some() && !self.selected_version.is_empty();
-                    ui.add_enabled(ready, egui::Button::new("▶   ИГРАТЬ").min_size(egui::vec2(190.0,46.0)));
+                    ui.add_enabled(false, egui::Button::new("▶   ЗАПУСК СКОРО").min_size(egui::vec2(190.0, 46.0)));
                     ui.label(egui::RichText::new("Запуск игры будет включён после реализации установщика и аргументов запуска").size(10.0).color(egui::Color32::DARK_GRAY));
                 });
             });
