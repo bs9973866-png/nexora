@@ -1,6 +1,6 @@
 use eframe::egui;
 use std::{path::PathBuf, sync::mpsc::{self, Receiver}};
-use nexora_launcher::{config::Settings, profile::ProfileStore, skins::{Skin, SkinModel}, versions::{self, VersionEntry}};
+use nexora_launcher::{config::Settings, install, profile::ProfileStore, skins::{Skin, SkinModel}, versions::{self, VersionEntry}};
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
@@ -53,7 +53,7 @@ impl NexoraApp {
         let profiles = ProfileStore::load(&ProfileStore::default_path(&root)).unwrap_or_default();
         Self { page: Page::Home, settings, profiles, profile_name: String::new(),
             status: "Готов к работе".into(), versions: Vec::new(), latest_release: String::new(),
-            selected_version: String::new(), version_rx: None, loading_versions: false,\n            skin_texture: None, skin_name: String::new(), skin_model: SkinModel::Classic, skin_path: None }
+            selected_version: String::new(), version_rx: None, loading_versions: false,\n            skin_texture: None, skin_name: String::new(), skin_model: SkinModel::Classic, skin_path: None,\n            install_rx: None, installing: false }
     }
     fn profiles_path() -> PathBuf {
         dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("NEXORA").join("profiles.json")
@@ -72,7 +72,7 @@ impl NexoraApp {
         self.status = "Загружаю официальный список версий Minecraft…".into();
         std::thread::spawn(move || { let _ = tx.send(versions::fetch_manifest()); });
     }
-    fn poll_manifest(&mut self) {
+    fn start_install(&mut self) {\n        if self.installing { return; }\n        let Some(entry) = self.versions.iter().find(|v| v.id == self.selected_version).cloned() else { self.status = "Сначала выбери версию".into(); return; };\n        let game_dir = self.settings.game_directory.clone();\n        let (tx, rx) = mpsc::channel();\n        self.install_rx = Some(rx); self.installing = true;\n        self.status = format!("Скачиваю Minecraft {}…", entry.id);\n        std::thread::spawn(move || {\n            let result = install::install_client_jar(&entry.id, &entry.url, &game_dir)\n                .map_err(|e| e.to_string());\n            let _ = tx.send(result);\n        });\n    }\n    fn poll_install(&mut self) {\n        let result = self.install_rx.as_ref().and_then(|rx| rx.try_recv().ok());\n        if let Some(result) = result {\n            self.installing = false; self.install_rx = None;\n            self.status = match result { Ok(path) => format!("Клиент загружен: {}", path.display()), Err(e) => format!("Ошибка установки: {e}") };\n        }\n    }\n    fn poll_manifest(&mut self) {
         let result = self.version_rx.as_ref().and_then(|rx| rx.try_recv().ok());
         if let Some(result) = result {
             self.loading_versions = false;
@@ -157,7 +157,7 @@ impl NexoraApp {
                 });
             }
         });
-        ui.label("Выбор версии сохраняется в текущем сеансе. Установка файлов игры ещё не реализована.");
+        ui.add_space(12.0);\n        if ui.add_enabled(!self.installing && !self.selected_version.is_empty(), egui::Button::new(if self.installing { "Загрузка клиента…" } else { "↓ Скачать клиент выбранной версии" })).clicked() { self.start_install(); }\n        ui.label("На этом этапе загружается и проверяется официальный client.jar. Библиотеки, assets и natives пока не устанавливаются.");
     }
     fn skins_page(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {\n        page_title(ui, "Скины", "Импортируй PNG-скин Minecraft и проверь его текстуру.");\n        ui.horizontal(|ui| {\n            ui.label("Модель игрока:");\n            ui.selectable_value(&mut self.skin_model, SkinModel::Classic, "Classic (широкие руки)");\n            ui.selectable_value(&mut self.skin_model, SkinModel::Slim, "Slim (тонкие руки)");\n        });\n        if ui.button("＋ Импортировать PNG").clicked() {\n            if let Some(path) = rfd::FileDialog::new().add_filter("Minecraft skin PNG", &["png"]).pick_file() {\n                let folder = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("NEXORA").join("skins");\n                match Skin::import(&path, &folder, self.skin_model) {\n                    Ok(skin) => match Skin::load_texture(ctx, &skin.path) {\n                        Ok(texture) => { self.skin_name = skin.name; self.skin_path = Some(skin.path); self.skin_texture = Some(texture); self.status = "Скин успешно импортирован".into(); }\n                        Err(e) => self.status = format!("Не удалось открыть текстуру: {e}"),\n                    },\n                    Err(e) => self.status = format!("Ошибка импорта: {e}"),\n                }\n            }\n        }\n        ui.add_space(18.0);\n        if let Some(texture) = &self.skin_texture {\n            ui.horizontal(|ui| {\n                ui.vertical(|ui| {\n                    ui.label(egui::RichText::new(&self.skin_name).strong().size(18.0));\n                    ui.label("Текстура Minecraft • nearest-neighbor");\n                    ui.add_space(8.0);\n                    ui.image((texture.id(), egui::vec2(256.0, 256.0)));\n                });\n                ui.add_space(24.0);\n                ui.vertical(|ui| {\n                    ui.label("Предпросмотр UV-текстуры");\n                    ui.label("Это развёртка PNG, а не 3D-модель персонажа.");\n                    if let Some(path) = &self.skin_path { ui.label(path.display().to_string()); }\n                });\n            });\n        } else {\n            ui.label("Пока нет импортированного скина. Поддерживаются PNG 64×64 и legacy 64×32.");\n        }\n    }\n    fn settings_page(&mut self, ui: &mut egui::Ui) {
         page_title(ui, "Настройки", "Базовые параметры лаунчера.");
