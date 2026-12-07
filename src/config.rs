@@ -87,7 +87,13 @@ mod tests {
         let path = dir.path().join("settings.json");
         let s = Settings::default();
         s.save_to(&path).unwrap();
-        let loaded: Settings = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        let loaded: Settings = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(loaded.language, "ru-RU");
+
+        let mut updated = loaded;
+        updated.width = 1600;
+        updated.save_to(&path).unwrap();
+        let reloaded: Settings = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(reloaded.width, 1600);
     }
 }
