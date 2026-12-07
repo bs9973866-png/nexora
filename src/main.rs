@@ -45,6 +45,12 @@ struct NexoraApp {
     selected_version: String,
     version_rx: Option<Receiver<anyhow::Result<versions::VersionManifest>>>,
     loading_versions: bool,
+    skin_texture: Option<egui::TextureHandle>,
+    skin_name: String,
+    skin_model: SkinModel,
+    skin_path: Option<PathBuf>,
+    install_rx: Option<Receiver<Result<PathBuf, String>>>,
+    installing: bool,
 }
 impl NexoraApp {
     fn new() -> Self {
