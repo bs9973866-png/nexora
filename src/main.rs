@@ -233,10 +233,33 @@ impl NexoraApp {
         ui.label("Папка Minecraft");
         ui.horizontal(|ui| {
             ui.label(self.settings.game_directory.display().to_string());
-            if ui.button("Папка по умолчанию").clicked() {
+            if ui.button("Выбрать папку").clicked() {
+                if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                    self.settings.game_directory = path;
+                }
+            }
+            if ui.button("По умолчанию").clicked() {
                 self.settings.game_directory = Settings::default().game_directory;
             }
         });
+        ui.add_space(12.0);
+        ui.label("Путь к Java (необязательно; оставь пустым для системной Java)");
+        let mut java_path = self.settings.java_path.as_ref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut java_path).desired_width(420.0));
+            if ui.button("Обзор").clicked() {
+                if let Some(path) = rfd::FileDialog::new().pick_file() {
+                    java_path = path.display().to_string();
+                }
+            }
+        });
+        self.settings.java_path = if java_path.trim().is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(java_path.trim()))
+        };
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             ui.label("Минимум RAM (МБ)");
