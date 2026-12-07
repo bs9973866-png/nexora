@@ -52,7 +52,11 @@ impl Settings {
         let data = serde_json::to_vec_pretty(&safe)?;
         let temp = path.with_extension("json.tmp");
         fs::write(&temp, data)?;
-        fs::rename(temp, path).context("Atomically replacing settings file")?;
+        // std::fs::rename does not replace an existing destination on Windows.
+        if path.exists() {
+            fs::remove_file(path).context("Removing previous settings file")?;
+        }
+        fs::rename(temp, path).context("Replacing settings file")?;
         Ok(())
     }
     pub fn validate(&mut self) {
