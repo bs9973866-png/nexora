@@ -1,0 +1,60 @@
+use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+use sha1::{Digest, Sha1};
+use std::{fs, io::Write, path::{Path, PathBuf}};
+
+#[derive(Debug, Deserialize)]
+struct VersionDetails {
+    downloads: VersionDownloads,
+}
+#[derive(Debug, Deserialize)]
+struct VersionDownloads {
+    client: DownloadArtifact,
+}
+#[derive(Debug, Deserialize)]
+struct DownloadArtifact {
+    url: String,
+    sha1: String,
+    size: u64,
+}
+
+/// Downloads the official client jar for a selected release and verifies Mojang's SHA-1.
+/// Libraries, assets, natives and launch arguments are handled by later installer stages.
+pub fn install_client_jar(version_id: &str, version_manifest_url: &str, game_dir: &Path) -> Result<PathBuf> {
+    if version_id.is_empty() || version_id.len() > 64 ||
+        !version_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-') {
+        bail!("Invalid Minecraft version identifier");
+    }
+    let client = reqwest::blocking::Client::builder()
+        .user_agent(concat!("NEXORA-Launcher/", env!("CARGO_PKG_VERSION")))
+        .build()?;
+    let manifest: serde_json::Value = client.get(version_manifest_url).send()?.error_for_status()?.json()
+        .context("Could not read official version metadata")?;
+    let details_url = manifest.get("url").and_then(|v| v.as_str()).context("Version metadata URL missing")?;
+    let details: VersionDetails = client.get(details_url).send()?.error_for_status()?.json()
+        .context("Could not parse version details")?;
+    let artifact = details.downloads.client;
+    if artifact.sha1.len() != 40 || !artifact.sha1.chars().all(|c| c.is_ascii_hexdigit()) {
+        bail!("Mojang metadata contains an invalid SHA-1");
+    }
+    let response = client.get(&artifact.url).send()?.error_for_status()?;
+    let bytes = response.bytes().context("Downloading Minecraft client jar")?;
+    if bytes.len() as u64 != artifact.size {
+        bail!("Client jar size mismatch: expected {}, got {}", artifact.size, bytes.len());
+    }
+    let digest = format!("{:x}", Sha1::digest(&bytes));
+    if !digest.eq_ignore_ascii_case(&artifact.sha1) {
+        bail!("Client jar SHA-1 verification failed");
+    }
+    let version_dir = game_dir.join("versions").join(version_id);
+    fs::create_dir_all(&version_dir)?;
+    let destination = version_dir.join(format!("{version_id}.jar"));
+    let temp = version_dir.join(format!("{version_id}.jar.part"));
+    {
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+    }
+    fs::rename(&temp, &destination).context("Could not finalize client jar")?;
+    Ok(destination)
+}
