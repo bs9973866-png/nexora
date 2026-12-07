@@ -1,4 +1,6 @@
 use eframe::egui;
+use std::{path::PathBuf, sync::mpsc::{self, Receiver}};
+use nexora_launcher::{config::Settings, profile::ProfileStore, versions::{self, VersionEntry}};
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
@@ -8,15 +10,10 @@ fn main() -> eframe::Result<()> {
             .with_title("NEXORA Launcher"),
         ..Default::default()
     };
-
-    eframe::run_native(
-        "NEXORA Launcher",
-        options,
-        Box::new(|cc| {
-            configure_style(&cc.egui_ctx);
-            Ok(Box::new(NexoraApp::default()))
-        }),
-    )
+    eframe::run_native("NEXORA Launcher", options, Box::new(|cc| {
+        configure_style(&cc.egui_ctx);
+        Ok(Box::new(NexoraApp::new()))
+    }))
 }
 
 fn configure_style(ctx: &egui::Context) {
@@ -34,190 +31,226 @@ fn configure_style(ctx: &egui::Context) {
     ctx.set_style(style);
 }
 
-#[derive(Default)]
-struct NexoraApp {
-    selected_page: Page,
-}
-
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
-enum Page {
-    #[default]
-    Home,
-    Accounts,
-    Skins,
-    Versions,
-    Settings,
-}
+enum Page { #[default] Home, Accounts, Skins, Versions, Settings }
 
+struct NexoraApp {
+    page: Page,
+    settings: Settings,
+    profiles: ProfileStore,
+    profile_name: String,
+    status: String,
+    versions: Vec<VersionEntry>,
+    latest_release: String,
+    selected_version: String,
+    version_rx: Option<Receiver<anyhow::Result<versions::VersionManifest>>>,
+    loading_versions: bool,
+}
+impl NexoraApp {
+    fn new() -> Self {
+        let settings = Settings::load().unwrap_or_default();
+        let root = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("NEXORA");
+        let profiles = ProfileStore::load(&ProfileStore::default_path(&root)).unwrap_or_default();
+        Self { page: Page::Home, settings, profiles, profile_name: String::new(),
+            status: "Готов к работе".into(), versions: Vec::new(), latest_release: String::new(),
+            selected_version: String::new(), version_rx: None, loading_versions: false }
+    }
+    fn profiles_path() -> PathBuf {
+        dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join("NEXORA").join("profiles.json")
+    }
+    fn save_profiles(&mut self) {
+        match self.profiles.save(&Self::profiles_path()) {
+            Ok(()) => self.status = "Профили сохранены".into(),
+            Err(e) => self.status = format!("Ошибка сохранения профилей: {e}"),
+        }
+    }
+    fn start_manifest_load(&mut self) {
+        if self.loading_versions { return; }
+        let (tx, rx) = mpsc::channel();
+        self.version_rx = Some(rx);
+        self.loading_versions = true;
+        self.status = "Загружаю официальный список версий Minecraft…".into();
+        std::thread::spawn(move || { let _ = tx.send(versions::fetch_manifest()); });
+    }
+    fn poll_manifest(&mut self) {
+        let result = self.version_rx.as_ref().and_then(|rx| rx.try_recv().ok());
+        if let Some(result) = result {
+            self.loading_versions = false;
+            self.version_rx = None;
+            match result {
+                Ok(manifest) => {
+                    self.latest_release = manifest.latest.release;
+                    self.selected_version = self.latest_release.clone();
+                    self.versions = manifest.versions;
+                    self.status = format!("Загружено версий: {}", self.versions.len());
+                }
+                Err(e) => self.status = format!("Не удалось загрузить версии: {e}"),
+            }
+        }
+    }
+    fn home(&mut self, ui: &mut egui::Ui) {
+        ui.label(egui::RichText::new("ДОБРО ПОЖАЛОВАТЬ В NEXORA").size(11.0).strong().color(egui::Color32::GRAY));
+        ui.add_space(8.0);
+        ui.heading(egui::RichText::new("Твоя игра. Твои правила.").size(34.0).strong());
+        ui.label(egui::RichText::new("Minecraft Launcher нового поколения").size(15.0).color(egui::Color32::GRAY));
+        ui.add_space(28.0);
+        egui::Frame::group(ui.style()).fill(egui::Color32::from_rgb(17,17,20))
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(43,43,48)))
+            .corner_radius(egui::CornerRadius::same(20)).inner_margin(egui::Margin::same(24)).show(ui, |ui| {
+                ui.set_min_height(230.0);
+                ui.vertical_centered(|ui| {
+                    ui.add_space(22.0);
+                    ui.label(egui::RichText::new("N").size(72.0).strong());
+                    ui.label(egui::RichText::new("МИР MINECRAFT ЖДЁТ").size(12.0).strong());
+                    ui.label(egui::RichText::new("Выбери профиль и версию игры").color(egui::Color32::GRAY));
+                    ui.add_space(16.0);
+                    let ready = self.profiles.selected().is_some() && !self.selected_version.is_empty();
+                    ui.add_enabled(ready, egui::Button::new("▶   ИГРАТЬ").min_size(egui::vec2(190.0,46.0)));
+                    ui.label(egui::RichText::new("Запуск игры будет включён после реализации установщика и аргументов запуска").size(10.0).color(egui::Color32::DARK_GRAY));
+                });
+            });
+        ui.add_space(20.0);
+        ui.horizontal(|ui| {
+            info_card(ui, "ПРОФИЛЬ", self.profiles.selected().map(|p| p.name.as_str()).unwrap_or("Не выбран"));
+            info_card(ui, "ВЕРСИЯ", if self.selected_version.is_empty() { "Не загружена" } else { &self.selected_version });
+            info_card(ui, "СОСТОЯНИЕ", "Dev build");
+        });
+    }
+    fn accounts(&mut self, ui: &mut egui::Ui) {
+        page_title(ui, "Аккаунты", "Локальные профили доступны уже сейчас. Онлайн OAuth будет добавлен отдельно.");
+        ui.horizontal(|ui| {
+            ui.label("Имя игрока");
+            ui.text_edit_singleline(&mut self.profile_name);
+            if ui.button("＋ Создать офлайн-профиль").clicked() {
+                match self.profiles.add_offline(&self.profile_name) {
+                    Ok(_) => { self.profile_name.clear(); self.save_profiles(); }
+                    Err(e) => self.status = e.to_string(),
+                }
+            }
+        });
+        ui.add_space(12.0);
+        let mut remove = None;
+        for profile in &self.profiles.profiles {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(&profile.name).strong());
+                ui.label(egui::RichText::new("OFFLINE").size(10.0).color(egui::Color32::GRAY));
+                if Some(profile.id) == self.profiles.selected { ui.label("✓ Активен"); }
+                if ui.button("Выбрать").clicked() { self.profiles.selected = Some(profile.id); self.save_profiles(); }
+                if ui.button("Удалить").clicked() { remove = Some(profile.id); }
+            });
+        }
+        if let Some(id) = remove { self.profiles.remove(id); self.save_profiles(); }
+        ui.add_space(16.0);
+        ui.label(egui::RichText::new("Microsoft и Ely.by: подключение ещё не реализовано. Офлайн-профиль не является лицензией Minecraft и подходит только для локальной игры или серверов offline-mode.").color(egui::Color32::LIGHT_GRAY));
+    }
+    fn versions_page(&mut self, ui: &mut egui::Ui) {
+        page_title(ui, "Версии Minecraft", "Список загружается из официального манифеста Mojang.");
+        if ui.add_enabled(!self.loading_versions, egui::Button::new(if self.loading_versions { "Загрузка…" } else { "↻ Загрузить список версий" })).clicked() { self.start_manifest_load(); }
+        if !self.latest_release.is_empty() { ui.label(format!("Последний релиз: {}", self.latest_release)); }
+        egui::ScrollArea::vertical().max_height(430.0).show(ui, |ui| {
+            for version in self.versions.iter().take(150) {
+                ui.horizontal(|ui| {
+                    let selected = self.selected_version == version.id;
+                    if ui.selectable_label(selected, &version.id).clicked() { self.selected_version = version.id.clone(); }
+                    ui.label(egui::RichText::new(&version.kind).size(11.0).color(egui::Color32::GRAY));
+                    ui.label(egui::RichText::new(&version.release_time).size(10.0).color(egui::Color32::DARK_GRAY));
+                });
+            }
+        });
+        ui.label("Выбор версии сохраняется в текущем сеансе. Установка файлов игры ещё не реализована.");
+    }
+    fn settings_page(&mut self, ui: &mut egui::Ui) {
+        page_title(ui, "Настройки", "Базовые параметры лаунчера.");
+        ui.label("Папка Minecraft");
+        ui.horizontal(|ui| {
+            ui.label(self.settings.game_directory.display().to_string());
+            if ui.button("Папка по умолчанию").clicked() {
+                self.settings.game_directory = Settings::default().game_directory;
+            }
+        });
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.label("Минимум RAM (МБ)");
+            ui.add(egui::DragValue::new(&mut self.settings.min_memory_mb).range(256..=65536));
+            ui.label("Максимум RAM (МБ)");
+            ui.add(egui::DragValue::new(&mut self.settings.max_memory_mb).range(256..=65536));
+        });
+        ui.horizontal(|ui| {
+            ui.label("Ширина");
+            ui.add(egui::DragValue::new(&mut self.settings.width).range(640..=7680));
+            ui.label("Высота");
+            ui.add(egui::DragValue::new(&mut self.settings.height).range(480..=4320));
+        });
+        ui.checkbox(&mut self.settings.close_on_launch, "Закрывать лаунчер после запуска игры");
+        if ui.button("Сохранить настройки").clicked() {
+            self.settings.validate();
+            self.status = match self.settings.save() { Ok(()) => "Настройки сохранены".into(), Err(e) => format!("Ошибка: {e}") };
+        }
+    }
+}
 impl eframe::App for NexoraApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::SidePanel::left("sidebar")
-            .exact_width(218.0)
-            .frame(
-                egui::Frame::side_top_panel(&ctx.style())
-                    .fill(egui::Color32::from_rgb(10, 10, 12))
-                    .inner_margin(egui::Margin::same(18)),
-            )
+        self.poll_manifest();
+        if self.loading_versions { ctx.request_repaint_after(std::time::Duration::from_millis(150)); }
+        egui::SidePanel::left("sidebar").exact_width(218.0)
+            .frame(egui::Frame::side_top_panel(&ctx.style()).fill(egui::Color32::from_rgb(10,10,12)).inner_margin(egui::Margin::same(18)))
             .show(ctx, |ui| {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new("N")
-                            .size(34.0)
-                            .strong()
-                            .color(egui::Color32::WHITE),
-                    );
+                    ui.label(egui::RichText::new("N").size(34.0).strong());
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new("NEXORA").size(19.0).strong());
-                        ui.label(
-                            egui::RichText::new("MINECRAFT LAUNCHER")
-                                .size(9.0)
-                                .color(egui::Color32::GRAY),
-                        );
+                        ui.label(egui::RichText::new("MINECRAFT LAUNCHER").size(9.0).color(egui::Color32::GRAY));
                     });
                 });
                 ui.add_space(34.0);
-                nav_item(ui, "⌂", "Главная", Page::Home, &mut self.selected_page);
-                nav_item(ui, "◎", "Аккаунты", Page::Accounts, &mut self.selected_page);
-                nav_item(ui, "◇", "Скины", Page::Skins, &mut self.selected_page);
-                nav_item(ui, "▦", "Версии", Page::Versions, &mut self.selected_page);
-                nav_item(ui, "⚙", "Настройки", Page::Settings, &mut self.selected_page);
+                nav_item(ui,"⌂","Главная",Page::Home,&mut self.page);
+                nav_item(ui,"◎","Аккаунты",Page::Accounts,&mut self.page);
+                nav_item(ui,"◇","Скины",Page::Skins,&mut self.page);
+                nav_item(ui,"▦","Версии",Page::Versions,&mut self.page);
+                nav_item(ui,"⚙","Настройки",Page::Settings,&mut self.page);
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                     ui.separator();
-                    ui.label(
-                        egui::RichText::new("NEXORA • DEV BUILD")
-                            .size(10.0)
-                            .color(egui::Color32::DARK_GRAY),
-                    );
+                    ui.label(egui::RichText::new(&self.status).size(10.0).color(egui::Color32::GRAY));
+                    ui.label(egui::RichText::new("NEXORA • DEV BUILD").size(10.0).color(egui::Color32::DARK_GRAY));
                 });
             });
-
-        egui::CentralPanel::default()
-            .frame(egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin::same(30)))
-            .show(ctx, |ui| {
-                match self.selected_page {
-                    Page::Home => self.home(ui),
-                    Page::Accounts => placeholder_page(ui, "Аккаунты", "Здесь появится вход через Microsoft и Ely.by."),
-                    Page::Skins => placeholder_page(ui, "Скины", "Локальные скины, импорт файлов и предпросмотр персонажа."),
-                    Page::Versions => placeholder_page(ui, "Версии игры", "Управление версиями Minecraft и установками."),
-                    Page::Settings => placeholder_page(ui, "Настройки", "Java, память, аргументы запуска и папка игры."),
-                }
-            });
-    }
-}
-
-impl NexoraApp {
-    fn home(&mut self, ui: &mut egui::Ui) {
-        ui.label(
-            egui::RichText::new("ДОБРО ПОЖАЛОВАТЬ В NEXORA")
-                .size(11.0)
-                .strong()
-                .color(egui::Color32::GRAY),
-        );
-        ui.add_space(8.0);
-        ui.heading(egui::RichText::new("Твоя игра. Твои правила.").size(34.0).strong());
-        ui.label(
-            egui::RichText::new("Minecraft Launcher нового поколения")
-                .size(15.0)
-                .color(egui::Color32::GRAY),
-        );
-        ui.add_space(28.0);
-
-        egui::Frame::group(ui.style())
-            .fill(egui::Color32::from_rgb(17, 17, 20))
-            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(43, 43, 48)))
-            .corner_radius(egui::CornerRadius::same(20))
-            .inner_margin(egui::Margin::same(24))
-            .show(ui, |ui| {
-                ui.set_min_height(230.0);
-                ui.vertical_centered(|ui| {
-                    ui.add_space(28.0);
-                    ui.label(egui::RichText::new("N").size(72.0).strong().color(egui::Color32::WHITE));
-                    ui.add_space(4.0);
-                    ui.label(egui::RichText::new("МИР MINECRAFT ЖДЁТ").size(12.0).strong());
-                    ui.label(
-                        egui::RichText::new("Подключи аккаунт и выбери версию игры")
-                            .size(13.0)
-                            .color(egui::Color32::GRAY),
-                    );
-                    ui.add_space(18.0);
-                    let _ = ui.add_enabled(false, egui::Button::new(
-                        egui::RichText::new("▶   ИГРАТЬ").size(14.0).strong()
-                    ).min_size(egui::vec2(190.0, 46.0)));
-                    ui.label(
-                        egui::RichText::new("Запуск станет доступен после настройки аккаунта и версии")
-                            .size(10.0)
-                            .color(egui::Color32::DARK_GRAY),
-                    );
-                });
-            });
-
-        ui.add_space(22.0);
-        ui.horizontal(|ui| {
-            info_card(ui, "АККАУНТ", "Не подключён");
-            info_card(ui, "ВЕРСИЯ", "Не выбрана");
-            info_card(ui, "СОСТОЯНИЕ", "Готов к настройке");
+        egui::CentralPanel::default().frame(egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin::same(30))).show(ctx, |ui| {
+            match self.page {
+                Page::Home => self.home(ui),
+                Page::Accounts => self.accounts(ui),
+                Page::Skins => { page_title(ui,"Скины","Импорт PNG и 3D-просмотр будут следующим модулем."); ui.label("Пока доступно только проектирование раздела.")}
+                Page::Versions => self.versions_page(ui),
+                Page::Settings => self.settings_page(ui),
+            }
         });
     }
 }
-
-fn nav_item(ui: &mut egui::Ui, icon: &str, title: &str, page: Page, selected: &mut Page) {
-    let active = *selected == page;
-    let fill = if active {
-        egui::Color32::from_rgb(35, 35, 40)
-    } else {
-        egui::Color32::TRANSPARENT
-    };
-    let text_color = if active {
-        egui::Color32::WHITE
-    } else {
-        egui::Color32::from_rgb(155, 155, 163)
-    };
-
-    let response = egui::Frame::new()
-        .fill(fill)
-        .corner_radius(egui::CornerRadius::same(10))
-        .inner_margin(egui::Margin::symmetric(12, 11))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(icon).size(17.0).color(text_color));
-                ui.label(egui::RichText::new(title).size(13.0).color(text_color).strong());
-            });
-        })
-        .response
-        .interact(egui::Sense::click());
-
-    if response.clicked() {
-        *selected = page;
-    }
-    ui.add_space(4.0);
-}
-
-fn placeholder_page(ui: &mut egui::Ui, title: &str, description: &str) {
+fn page_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
     ui.heading(egui::RichText::new(title).size(30.0).strong());
     ui.add_space(8.0);
-    ui.label(egui::RichText::new(description).size(14.0).color(egui::Color32::GRAY));
-    ui.add_space(24.0);
-    egui::Frame::group(ui.style())
-        .fill(egui::Color32::from_rgb(17, 17, 20))
-        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(43, 43, 48)))
-        .corner_radius(egui::CornerRadius::same(16))
-        .inner_margin(egui::Margin::same(22))
-        .show(ui, |ui| {
-            ui.label(egui::RichText::new("СКОРО").size(11.0).strong().color(egui::Color32::GRAY));
-            ui.add_space(8.0);
-            ui.label("Этот раздел будет реализован на следующих этапах разработки.");
-        });
+    ui.label(egui::RichText::new(subtitle).size(14.0).color(egui::Color32::GRAY));
+    ui.add_space(22.0);
 }
-
+fn nav_item(ui: &mut egui::Ui, icon: &str, title: &str, page: Page, selected: &mut Page) {
+    let active = *selected == page;
+    let fill = if active { egui::Color32::from_rgb(35,35,40) } else { egui::Color32::TRANSPARENT };
+    let color = if active { egui::Color32::WHITE } else { egui::Color32::from_rgb(155,155,163) };
+    let response = egui::Frame::new().fill(fill).corner_radius(egui::CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(12,11)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(icon).size(17.0).color(color));
+                ui.label(egui::RichText::new(title).size(13.0).color(color).strong());
+            });
+        }).response.interact(egui::Sense::click());
+    if response.clicked() { *selected = page; }
+    ui.add_space(4.0);
+}
 fn info_card(ui: &mut egui::Ui, label: &str, value: &str) {
-    egui::Frame::group(ui.style())
-        .fill(egui::Color32::from_rgb(17, 17, 20))
-        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(43, 43, 48)))
-        .corner_radius(egui::CornerRadius::same(12))
-        .inner_margin(egui::Margin::same(14))
-        .show(ui, |ui| {
+    egui::Frame::group(ui.style()).fill(egui::Color32::from_rgb(17,17,20))
+        .stroke(egui::Stroke::new(1.0,egui::Color32::from_rgb(43,43,48)))
+        .corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
             ui.set_min_width(150.0);
             ui.label(egui::RichText::new(label).size(9.0).strong().color(egui::Color32::GRAY));
             ui.add_space(5.0);
