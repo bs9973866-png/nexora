@@ -33,6 +33,8 @@ pub fn install_client_jar(
     game_dir: &Path,
 ) -> Result<PathBuf> {
     if version_id.is_empty()
+        || version_id == "."
+        || version_id == ".."
         || version_id.len() > 64
         || !version_id
             .chars()
