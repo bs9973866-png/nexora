@@ -33,7 +33,11 @@ impl ProfileStore {
         if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
         let tmp = path.with_extension("json.tmp");
         fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        fs::rename(tmp, path)?;
+        // Windows rename cannot replace an existing destination.
+        if path.exists() {
+            fs::remove_file(path).context("Removing previous profiles file")?;
+        }
+        fs::rename(tmp, path).context("Replacing profiles file")?;
         Ok(())
     }
     pub fn add_offline(&mut self, name: &str) -> Result<&LocalProfile> {
@@ -61,5 +65,14 @@ mod tests {
         assert!(store.add_offline("../bad").is_err());
         store.add_offline("Player_01").unwrap();
         assert_eq!(store.selected().unwrap().name, "Player_01");
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profiles.json");
+        store.save(&path).unwrap();
+        store.add_offline("Player_02").unwrap();
+        store.save(&path).unwrap();
+        let loaded = ProfileStore::load(&path).unwrap();
+        assert_eq!(loaded.profiles.len(), 2);
+        assert_eq!(loaded.selected().unwrap().name, "Player_02");
     }
 }
