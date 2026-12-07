@@ -23,7 +23,7 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
       - name: Format Rust sources
-        run: cargo fmt --all
+        run: cargo fmt --all -- --check
       - name: Check
         run: cargo check --target x86_64-pc-windows-msvc
       - name: Build release
