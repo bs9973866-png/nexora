@@ -329,7 +329,7 @@ fn nav_item(ui: &mut egui::Ui, icon: &str, title: &str, page: Page, selected: &m
     let active = *selected == page;
     let fill = if active { egui::Color32::from_rgb(35,35,40) } else { egui::Color32::TRANSPARENT };
     let color = if active { egui::Color32::WHITE } else { egui::Color32::from_rgb(155,155,163) };
-    let response = egui::Frame::none().fill(fill).corner_radius(egui::Rounding::same(10.0))
+    let response = egui::Frame::none().fill(fill).rounding(egui::Rounding::same(10.0))
         .inner_margin(egui::Margin::symmetric(12.0,11.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -343,7 +343,7 @@ fn nav_item(ui: &mut egui::Ui, icon: &str, title: &str, page: Page, selected: &m
 fn info_card(ui: &mut egui::Ui, label: &str, value: &str) {
     egui::Frame::group(ui.style()).fill(egui::Color32::from_rgb(17,17,20))
         .stroke(egui::Stroke::new(1.0,egui::Color32::from_rgb(43,43,48)))
-        .corner_radius(egui::Rounding::same(12.0)).inner_margin(egui::Margin::same(14.0)).show(ui, |ui| {
+        .rounding(egui::Rounding::same(12.0)).inner_margin(egui::Margin::same(14.0)).show(ui, |ui| {
             ui.set_min_width(150.0);
             ui.label(egui::RichText::new(label).size(9.0).strong().color(egui::Color32::GRAY));
             ui.add_space(5.0);
