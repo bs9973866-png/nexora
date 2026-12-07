@@ -100,3 +100,29 @@ pub fn install_client_jar(
     fs::rename(&temp, &destination).context("Could not finalize client jar")?;
     Ok(destination)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_path_traversal_version_ids_before_network_access() {
+        let dir = tempfile::tempdir().unwrap();
+        for invalid in ["..", "../1.20.4", "1.20.4\\\\client", ""] {
+            assert!(
+                install_client_jar(invalid, "https://example.invalid/version.json", dir.path())
+                    .is_err(),
+                "must reject {invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_non_https_metadata_urls() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            install_client_jar("1.20.4", "http://example.invalid/version.json", dir.path())
+                .is_err()
+        );
+    }
+}
