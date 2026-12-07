@@ -1,4 +1,5 @@
 use anyhow::{bail, Context, Result};
+use eframe::egui;
 use image::{GenericImageView, ImageReader};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::{Path, PathBuf}};
