@@ -27,7 +27,7 @@ fn configure_style(ctx: &egui::Context) {
     style.visuals.widgets.active.bg_fill = egui::Color32::from_rgb(58, 58, 65);
     style.visuals.selection.bg_fill = egui::Color32::from_rgb(105, 105, 115);
     style.spacing.item_spacing = egui::vec2(12.0, 12.0);
-    style.visuals.window_corner_radius = egui::CornerRadius::same(18);
+    style.visuals.window_corner_radius = egui::Rounding::same(18.0);
     ctx.set_style(style);
 }
 
@@ -124,7 +124,7 @@ impl NexoraApp {
         ui.add_space(28.0);
         egui::Frame::group(ui.style()).fill(egui::Color32::from_rgb(17,17,20))
             .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(43,43,48)))
-            .corner_radius(egui::CornerRadius::same(20)).inner_margin(egui::Margin::same(24)).show(ui, |ui| {
+            .corner_radius(egui::Rounding::same(20.0)).inner_margin(egui::Margin::same(24.0)).show(ui, |ui| {
                 ui.set_min_height(230.0);
                 ui.vertical_centered(|ui| {
                     ui.add_space(22.0);
@@ -158,7 +158,8 @@ impl NexoraApp {
         });
         ui.add_space(12.0);
         let mut remove = None;
-        for profile in &self.profiles.profiles {
+        let profiles = self.profiles.profiles.clone();
+        for profile in &profiles {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(&profile.name).strong());
                 ui.label(egui::RichText::new("OFFLINE").size(10.0).color(egui::Color32::GRAY));
@@ -263,7 +264,7 @@ impl eframe::App for NexoraApp {
         self.poll_install();
         if self.loading_versions || self.installing { ctx.request_repaint_after(std::time::Duration::from_millis(150)); }
         egui::SidePanel::left("sidebar").exact_width(218.0)
-            .frame(egui::Frame::side_top_panel(&ctx.style()).fill(egui::Color32::from_rgb(10,10,12)).inner_margin(egui::Margin::same(18)))
+            .frame(egui::Frame::side_top_panel(&ctx.style()).fill(egui::Color32::from_rgb(10,10,12)).inner_margin(egui::Margin::same(18.0)))
             .show(ctx, |ui| {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
@@ -285,7 +286,7 @@ impl eframe::App for NexoraApp {
                     ui.label(egui::RichText::new("NEXORA • DEV BUILD").size(10.0).color(egui::Color32::DARK_GRAY));
                 });
             });
-        egui::CentralPanel::default().frame(egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin::same(30))).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin::same(30.0))).show(ctx, |ui| {
             match self.page {
                 Page::Home => self.home(ui),
                 Page::Accounts => self.accounts(ui),
@@ -306,8 +307,8 @@ fn nav_item(ui: &mut egui::Ui, icon: &str, title: &str, page: Page, selected: &m
     let active = *selected == page;
     let fill = if active { egui::Color32::from_rgb(35,35,40) } else { egui::Color32::TRANSPARENT };
     let color = if active { egui::Color32::WHITE } else { egui::Color32::from_rgb(155,155,163) };
-    let response = egui::Frame::new().fill(fill).corner_radius(egui::CornerRadius::same(10))
-        .inner_margin(egui::Margin::symmetric(12,11)).show(ui, |ui| {
+    let response = egui::Frame::none().fill(fill).corner_radius(egui::Rounding::same(10.0))
+        .inner_margin(egui::Margin::symmetric(12.0,11.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(icon).size(17.0).color(color));
@@ -320,7 +321,7 @@ fn nav_item(ui: &mut egui::Ui, icon: &str, title: &str, page: Page, selected: &m
 fn info_card(ui: &mut egui::Ui, label: &str, value: &str) {
     egui::Frame::group(ui.style()).fill(egui::Color32::from_rgb(17,17,20))
         .stroke(egui::Stroke::new(1.0,egui::Color32::from_rgb(43,43,48)))
-        .corner_radius(egui::CornerRadius::same(12)).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
+        .corner_radius(egui::Rounding::same(12.0)).inner_margin(egui::Margin::same(14.0)).show(ui, |ui| {
             ui.set_min_width(150.0);
             ui.label(egui::RichText::new(label).size(9.0).strong().color(egui::Color32::GRAY));
             ui.add_space(5.0);
